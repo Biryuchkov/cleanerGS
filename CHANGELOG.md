@@ -4,7 +4,7 @@
 [семантическая](https://semver.org/lang/ru/) (`MAJOR.MINOR.PATCH`). Номер текущей версии
 хранится в `src/util/VERSION`.
 
-## [Не выпущено]
+## [1.2.1] — 2026-12-08
 
 ### Добавлено
 - GitHub Actions: CI (gofmt, vet, тесты, сборка) для каждого push в `main` и pull request;
