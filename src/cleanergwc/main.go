@@ -56,6 +56,12 @@ GSHOST/GSHOSTADDR/GSPORT. Если слой не удалось проверит
 
 Параметры подключения (env.txt, переменные окружения имеют приоритет):
   CYCLEDELAY      повторять цикл с паузой: минуты или часы (30m, 2h); пусто - один запуск
+  RUNASSERVICE    true - режим службы (Windows: служба SCM, Linux: демон под systemd);
+                  режим работы (--run или --dry-run) задаётся параметрами запуска службы
+  LOGFILE, LOGMAXMB   файл журнала и размер для ротации (по умолчанию 50 МБ; 0 - без ротации);
+                  у службы Windows по умолчанию <каталог программы>\cleanerGWC.log
+  WORKDIR         рабочий каталог (куда пишутся каталоги deleted-*); у службы Windows -
+                  каталог программы
   GWCHOST         хост GeoWebCache
   GWCHOSTADDR     адрес GeoWebCache (используется, если GWCHOST не задан)
   GWCPORT         порт GeoWebCache (по умолчанию 8080)
@@ -91,32 +97,10 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
-	if !*run && !*dryRun {
-		usage()
-		if flag.NFlag() > 0 {
-			fmt.Fprintln(os.Stderr, "\nУкажите режим работы: --run или --dry-run.")
-			os.Exit(2)
-		}
-		return
-	}
-	if *run && *dryRun {
-		fatalf("Параметры --run и --dry-run взаимоисключающие")
-	}
-	cfg, err := loadConfig(*envFile)
-	if err != nil {
-		fatalf("Не удалось прочитать %s: %v", *envFile, err)
-	}
-	delay, err := util.ParseDelay(cfg["CYCLEDELAY"])
-	if err != nil {
-		fatalf("CYCLEDELAY: %v", err)
-	}
-	if *once {
-		delay = 0
-	}
-	errs := util.RunCycles(delay, func(int) int { return runOnce(*envFile, *dryRun) })
-	if errs > 0 {
-		os.Exit(1)
-	}
+	os.Exit(util.Program{
+		Name: "cleanerGWC", EnvFile: *envFile, Run: *run, Dry: *dryRun, Once: *once,
+		HaveFlags: flag.NFlag() > 0, Usage: usage, LoadConfig: loadConfig, RunOnce: runOnce,
+	}.Execute())
 }
 
 func loadConfig(envFile string) (map[string]string, error) {
@@ -124,8 +108,8 @@ func loadConfig(envFile string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	util.OverrideFromOS(cfg, "GWCSCHEME", "GWCPATH", "GWCPORT", "GWCUSER", "GWCPASSWORD",
-		"GSHOST", "GSHOSTADDR", "GSPORT", "GSSCHEME", "GSUSER", "GSPASSWORD", "CYCLEDELAY")
+	util.OverrideFromOS(cfg, append([]string{"GWCSCHEME", "GWCPATH", "GWCPORT", "GWCUSER", "GWCPASSWORD",
+		"GSHOST", "GSHOSTADDR", "GSPORT", "GSSCHEME", "GSUSER", "GSPASSWORD", "CYCLEDELAY"}, util.ServiceKeys...)...)
 	return cfg, nil
 }
 
@@ -159,7 +143,11 @@ func runOnce(envFile string, dry bool) int {
 	logf("Слоёв в GeoWebCache: %d", len(names))
 
 	var st stats
-	for _, name := range names {
+	for i, name := range names {
+		if util.Stopping() {
+			logf("[ОСТАНОВКА] запрошена остановка: слои, начиная с %s (%d из %d), не обработаны", name, i+1, len(names))
+			break
+		}
 		processLayer(gwc, prober, name, dry, &st)
 	}
 	logf("Итого: удалено слоёв %d, оставлено %d, не проверено %d, ошибок %d",

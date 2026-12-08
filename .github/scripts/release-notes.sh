@@ -24,7 +24,7 @@ $notes
 
 | Файл | Содержимое |
 |---|---|
-| \`cleanerGS-${version}-linux-amd64.tar.gz\` | \`cleanerGS\`, \`cleanerGWC\` для Linux x64, документация и шаблон \`env.example.txt\` |
+| \`cleanerGS-${version}-linux-amd64.tar.gz\` | \`cleanerGS\`, \`cleanerGWC\` для Linux x64, документация, шаблон \`env.example.txt\` и юниты systemd (\`systemd/\`) |
 | \`cleanerGS-${version}-windows-amd64.zip\` | \`cleanerGSwin64.exe\`, \`cleanerGWCwin64.exe\` для Windows x64, документация и шаблон \`env.example.txt\` |
 | \`SHA256SUMS.txt\` | контрольные суммы файлов |
 

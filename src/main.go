@@ -59,33 +59,10 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
-	if !*run && !*dryRun {
-		usage()
-		if flag.NFlag() > 0 {
-			fmt.Fprintln(os.Stderr, "\nУкажите режим работы: --run или --dry-run.")
-			os.Exit(2)
-		}
-		return
-	}
-	if *run && *dryRun {
-		fatalf("Параметры --run и --dry-run взаимоисключающие")
-	}
-
-	cfg, err := loadConfig(*envFile)
-	if err != nil {
-		fatalf("Не удалось прочитать %s: %v", *envFile, err)
-	}
-	delay, err := util.ParseDelay(cfg["CYCLEDELAY"])
-	if err != nil {
-		fatalf("CYCLEDELAY: %v", err)
-	}
-	if *once {
-		delay = 0
-	}
-	errs := util.RunCycles(delay, func(int) int { return runOnce(*envFile, *dryRun) })
-	if errs > 0 {
-		os.Exit(1)
-	}
+	os.Exit(util.Program{
+		Name: "cleanerGS", EnvFile: *envFile, Run: *run, Dry: *dryRun, Once: *once,
+		HaveFlags: flag.NFlag() > 0, Usage: usage, LoadConfig: loadConfig, RunOnce: runOnce,
+	}.Execute())
 }
 
 func loadConfig(envFile string) (map[string]string, error) {
@@ -93,7 +70,7 @@ func loadConfig(envFile string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	util.OverrideFromOS(cfg, "GSPATH", "GSSCHEME", "TUNHOSTKEY", "CYCLEDELAY")
+	util.OverrideFromOS(cfg, append([]string{"GSPATH", "GSSCHEME", "TUNHOSTKEY", "CYCLEDELAY"}, util.ServiceKeys...)...)
 	return cfg, nil
 }
 
@@ -161,6 +138,10 @@ func runOnce(envFile string, dry bool) int {
 
 	var total stats
 	for _, ws := range workspaces {
+		if util.Stopping() {
+			logf("[ОСТАНОВКА] запрошена остановка: рабочие области, начиная с %s, не обработаны", ws)
+			break
+		}
 		if len(workspaces) > 1 {
 			logf("=== Рабочая область: %s ===", ws)
 		}
@@ -188,13 +169,26 @@ func cleanWorkspace(gs *GeoServer, catalog Catalog, checker *SourceChecker, pg *
 	logf("Слоёв в рабочей области: %d", len(names))
 
 	r := newRun(gs, catalog, checker, pg, ws, dry)
-	for _, name := range names {
+	for i, name := range names {
+		if util.Stopping() {
+			logf("[ОСТАНОВКА] запрошена остановка: слои, начиная с %s (%d из %d), не обработаны", name, i+1, len(names))
+			return r.st
+		}
 		r.processLayer(name)
 	}
-	r.cleanOrphans(names)
-	r.cleanGroups()
-	r.retryPending()
-	r.cleanMapLayers()
+	// остановка между этапами безопасна: незавершённое доделает следующий проход
+	for _, stage := range []func(){
+		func() { r.cleanOrphans(names) },
+		r.cleanGroups,
+		r.retryPending,
+		r.cleanMapLayers,
+	} {
+		if util.Stopping() {
+			logf("[ОСТАНОВКА] запрошена остановка: оставшиеся этапы очистки пропущены")
+			break
+		}
+		stage()
+	}
 	return r.st
 }
 
@@ -243,6 +237,12 @@ GSWORKSPACE, у которых слоя (или группы слоёв) name н
   GSHOSTADDR, GSPORT, GSUSER, GSPASSWORD                GeoServer
   GSWORKSPACE     рабочая область или список областей через запятую (ws1,ws2)
   CYCLEDELAY      повторять цикл с паузой: минуты или часы (30m, 2h); пусто - один запуск
+  RUNASSERVICE    true - режим службы (Windows: служба SCM, Linux: демон под systemd);
+                  режим работы (--run или --dry-run) задаётся параметрами запуска службы
+  LOGFILE, LOGMAXMB   файл журнала и размер для ротации (по умолчанию 50 МБ; 0 - без ротации);
+                  у службы Windows по умолчанию <каталог программы>\cleanerGS.log
+  WORKDIR         рабочий каталог (куда пишутся каталоги deleted-*); у службы Windows -
+                  каталог программы
   PGHOSTADDR, PGPORT, PGDATABASE, PGUSER, PGPASSWORD    PostgreSQL/PostGIS
   GSSCHEMA        схема каталога JDBCConfig (пусто - каталог читается через REST)
   GSDATABASE      БД со схемой GSSCHEMA (пусто - PGDATABASE); тот же сервер и

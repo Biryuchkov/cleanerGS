@@ -17,6 +17,7 @@ docs=(README.md CHANGELOG.md env.example.txt)
 linux="cleanerGS-${version}-linux-amd64"
 mkdir -p "$stage/$linux"
 cp cleanerGS cleanerGWC "${docs[@]}" "$stage/$linux/"
+cp -r deploy/systemd "$stage/$linux/systemd"
 tar -C "$stage" -czf "dist/$linux.tar.gz" "$linux"
 
 win="cleanerGS-${version}-windows-amd64"

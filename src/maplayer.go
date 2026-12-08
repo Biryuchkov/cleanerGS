@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+
+	"cleanergs/util"
 )
 
 // cleanMapLayers удаляет из таблицы "map"."layer" (БД PGDATABASE) строки, ссылающиеся на
@@ -105,6 +107,10 @@ func (r *run) cleanMapLayers() {
 	logf("Слоёв в %s для рабочей области %s: %d", ident, r.ws, len(names))
 
 	for _, name := range names {
+		if util.Stopping() {
+			logf("[ОСТАНОВКА] запрошена остановка: остальные строки %s не проверены", ident)
+			return
+		}
 		if present[name] || present[strings.TrimPrefix(name, r.ws+":")] {
 			continue
 		}

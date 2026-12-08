@@ -16,15 +16,6 @@ import (
 
 var badNameRe = regexp.MustCompile(`[\\/:*?"<>|\x00-\x1f]`)
 
-func Logf(format string, a ...any) {
-	fmt.Printf("%s %s\n", time.Now().Format("15:04:05"), fmt.Sprintf(format, a...))
-}
-
-func Fatalf(format string, a ...any) {
-	fmt.Fprintf(os.Stderr, format+"\n", a...)
-	os.Exit(1)
-}
-
 func FirstNonEmpty(vals ...string) string {
 	for _, v := range vals {
 		if v != "" {

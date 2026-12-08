@@ -1,0 +1,31 @@
+# Служба systemd для cleanerGWC. Установка (от root):
+#   useradd --system --home /opt/cleanergwc --shell /usr/sbin/nologin cleanergwc
+#   install -d -o cleanergwc -m 750 /opt/cleanergwc
+#   cp cleanerGWC env.txt /opt/cleanergwc/ && chown cleanergwc /opt/cleanergwc/* && chmod 600 /opt/cleanergwc/env.txt
+#   cp cleanergwc.service /etc/systemd/system/ && systemctl daemon-reload
+#   systemctl enable --now cleanergwc
+# В env.txt задайте RUNASSERVICE='true' и CYCLEDELAY (например, '6h'). Для проверки без удаления
+# замените --run на --dry-run. Журнал: journalctl -u cleanergwc -f
+[Unit]
+Description=cleanerGWC - очистка GeoWebCache от слоёв без исходного WMS-слоя
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cleanergwc
+WorkingDirectory=/opt/cleanergwc
+ExecStart=/opt/cleanergwc/cleanerGWC --run --env-file /opt/cleanergwc/env.txt
+Environment=RUNASSERVICE=true
+# при ошибке запуска (неверные параметры, сбой) перезапуск через минуту; штатная остановка не перезапускается
+Restart=on-failure
+RestartSec=60
+# сигнал остановки: утилита завершает текущую операцию (удаление слоя может занимать минуты)
+KillSignal=SIGTERM
+TimeoutStopSec=600
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

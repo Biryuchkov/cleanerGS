@@ -2,12 +2,9 @@ package util
 
 import (
 	"fmt"
-	"os"
-	"os/signal"
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -37,24 +34,14 @@ func ParseDelay(s string) (time.Duration, error) {
 }
 
 // RunCycles выполняет fn один раз (delay == 0) или повторяет её с паузой delay между
-// циклами до получения сигнала остановки (Ctrl+C, SIGTERM). По сигналу текущий цикл
-// завершается, повторный сигнал завершает программу немедленно. fn получает номер цикла и
-// возвращает число ошибок; в режиме без повторов RunCycles возвращает это число.
+// циклами, пока не запрошена остановка (Ctrl+C, SIGTERM, остановка службы; см. StopChan).
+// fn получает номер цикла и возвращает число ошибок; в режиме без повторов RunCycles
+// возвращает это число. Длинные операции внутри fn завершаются сами по Stopping().
 func RunCycles(delay time.Duration, fn func(cycle int) int) int {
 	if delay <= 0 {
 		return fn(1)
 	}
-	stop := make(chan struct{})
-	sig := make(chan os.Signal, 2)
-	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
-	go func() {
-		<-sig
-		Logf("Получен сигнал остановки: программа завершится после текущего цикла (повторный сигнал - немедленный выход)")
-		close(stop)
-		<-sig
-		os.Exit(130)
-	}()
-	runCycles(delay, fn, stop)
+	runCycles(delay, fn, StopChan())
 	return 0
 }
 

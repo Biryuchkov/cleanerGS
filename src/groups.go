@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"sort"
+
+	"cleanergs/util"
 )
 
 // hasWorking сообщает, есть ли в группе (с учётом вложенных групп) хотя бы один слой,
@@ -66,6 +68,10 @@ func (r *run) cleanGroups() {
 		var next []*GroupData
 		progressed := false
 		for _, g := range queue {
+			if util.Stopping() {
+				logf("[ОСТАНОВКА] запрошена остановка: оставшиеся группы слоёв не обработаны")
+				return
+			}
 			blocked, alive := false, ""
 			for _, p := range parents[g.Key] {
 				switch {
