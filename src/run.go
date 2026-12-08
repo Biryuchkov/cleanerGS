@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+
+	"cleanergs/util"
 )
 
 const (
@@ -10,7 +12,6 @@ const (
 	storesDir      = "./deleted-data-sources"
 	groupsDir      = "./deleted-layers-group"
 	mapLayerDir    = "./deleted-map-layer"
-	mapLayerCSV    = "deleted.csv"
 	mapLayerSchema = "map"
 	mapLayerTable  = "layer"
 )
@@ -38,6 +39,7 @@ type run struct {
 	cat     Catalog
 	checker *SourceChecker
 	pg      *PG
+	meta    util.MetaStore // куда сохраняются метаданные удаляемых объектов
 	ws      string
 	dry     bool
 	st      stats
@@ -119,8 +121,13 @@ func othersIn(g *GroupData, ld *LayerData) int {
 	return n
 }
 
-func newRun(gs *GeoServer, cat Catalog, checker *SourceChecker, pg *PG, ws string, dry bool) *run {
-	return &run{gs: gs, cat: cat, checker: checker, pg: pg, ws: ws, dry: dry, broken: map[string]bool{}, gone: map[string]bool{}}
+func newRun(gs *GeoServer, cat Catalog, checker *SourceChecker, pg *PG, meta util.MetaStore, ws string, dry bool) *run {
+	return &run{gs: gs, cat: cat, checker: checker, pg: pg, meta: meta, ws: ws, dry: dry, broken: map[string]bool{}, gone: map[string]bool{}}
+}
+
+// save сохраняет метаданные удаляемого объекта (локально или в S3 по META_STORE).
+func (r *run) save(kind, name string, doc any, secret bool) (string, error) {
+	return r.meta.SaveJSON(kind, r.ws, name, doc, secret)
 }
 
 func storePath(ws string, ld *LayerData) string {
@@ -241,7 +248,7 @@ func (r *run) deleteLayer(ld *LayerData, removed []removedGroup) {
 	doc, err := layerDocWithGroups(ld.LayerDoc, removed)
 	if err == nil {
 		var p string
-		if p, err = saveJSON(layersDir, ld.Name, doc, false); err == nil {
+		if p, err = r.save(layersDir, ld.Name, doc, false); err == nil {
 			logf("    метаданные слоя: %s", p)
 			err = r.gs.Delete(layerPath(r.ws, ld.Name), false)
 		}
@@ -294,7 +301,7 @@ func (r *run) removeStoreIfEmpty(ld *LayerData) {
 	}
 	if err == nil {
 		var p string
-		if p, err = saveJSON(storesDir, ld.StoreName, ld.StoreDoc, true); err == nil {
+		if p, err = r.save(storesDir, ld.StoreName, ld.StoreDoc, true); err == nil {
 			logf("    метаданные хранилища: %s", p)
 			if err = r.gs.Delete(storePath(r.ws, ld), false); err == nil {
 				logf("    хранилище '%s' удалено", ld.StoreName)
@@ -334,7 +341,7 @@ func (r *run) cleanOrphans(layers []string) {
 			logf("    (dry-run) сохранить в %s, удалить ресурс; затем хранилище, если оно опустеет", layersDir)
 			continue
 		}
-		p, err := saveJSON(layersDir, ld.ResName, ld.LayerDoc, false)
+		p, err := r.save(layersDir, ld.ResName, ld.LayerDoc, false)
 		if err == nil {
 			logf("    метаданные ресурса: %s", p)
 			err = r.gs.Delete(resourcePath(r.ws, ld), true)
@@ -372,7 +379,7 @@ func (r *run) cleanOrphans(layers []string) {
 			logf("    (dry-run) сохранить хранилище в %s и удалить", storesDir)
 			continue
 		}
-		p, err := saveJSON(storesDir, ld.StoreName, ld.StoreDoc, true)
+		p, err := r.save(storesDir, ld.StoreName, ld.StoreDoc, true)
 		if err == nil {
 			logf("    метаданные хранилища: %s", p)
 			err = r.gs.Delete(storePath(r.ws, ld), false)

@@ -115,7 +115,7 @@ func (r *run) deleteGroup(g *GroupData) {
 		r.st.groups++
 		return
 	}
-	p, err := saveJSON(groupsDir, g.Name, g.Doc, false)
+	p, err := r.save(groupsDir, g.Name, g.Doc, false)
 	if err == nil {
 		logf("    метаданные группы: %s", p)
 		err = r.gs.Delete(fmt.Sprintf("workspaces/%s/layergroups/%s", esc(r.ws), esc(g.Name)), false)

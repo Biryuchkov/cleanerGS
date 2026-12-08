@@ -36,9 +36,8 @@ import (
 )
 
 var (
-	logf     = util.Logf
-	fatalf   = util.Fatalf
-	saveJSON = util.SaveJSON
+	logf   = util.Logf
+	fatalf = util.Fatalf
 )
 
 func main() {
@@ -70,7 +69,7 @@ func loadConfig(envFile string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	util.OverrideFromOS(cfg, append([]string{"GSPATH", "GSSCHEME", "TUNHOSTKEY", "CYCLEDELAY"}, util.ServiceKeys...)...)
+	util.OverrideFromOS(cfg, append(append([]string{"GSPATH", "GSSCHEME", "TUNHOSTKEY", "CYCLEDELAY"}, util.ServiceKeys...), util.MetaKeys...)...)
 	return cfg, nil
 }
 
@@ -136,6 +135,20 @@ func runOnce(envFile string, dry bool) int {
 	}
 	logf("Каталог: %s", catalog.Describe())
 
+	meta, err := util.NewMetaStore("cleanerGS", cfg)
+	if err != nil {
+		logf("[ОШИБКА] хранилище метаданных: %v", err)
+		return 1
+	}
+	logf("Метаданные удаляемых объектов: %s", meta.Describe())
+	if !dry {
+		// без записи метаданных ничего не удаляется: проверяем доступность до начала работы
+		if err := meta.Check(); err != nil {
+			logf("[ОШИБКА] %v", err)
+			return 1
+		}
+	}
+
 	var total stats
 	for _, ws := range workspaces {
 		if util.Stopping() {
@@ -145,7 +158,7 @@ func runOnce(envFile string, dry bool) int {
 		if len(workspaces) > 1 {
 			logf("=== Рабочая область: %s ===", ws)
 		}
-		st := cleanWorkspace(gs, catalog, checker, pg, ws, dry)
+		st := cleanWorkspace(gs, catalog, checker, pg, meta, ws, dry)
 		if len(workspaces) > 1 {
 			logf("Итого по области %s: %s", ws, st)
 		}
@@ -160,7 +173,7 @@ func runOnce(envFile string, dry bool) int {
 }
 
 // cleanWorkspace выполняет проверку и очистку одной рабочей области.
-func cleanWorkspace(gs *GeoServer, catalog Catalog, checker *SourceChecker, pg *PG, ws string, dry bool) stats {
+func cleanWorkspace(gs *GeoServer, catalog Catalog, checker *SourceChecker, pg *PG, meta util.MetaStore, ws string, dry bool) stats {
 	names, err := catalog.LayerNames(ws)
 	if err != nil {
 		logf("[ОШИБКА] рабочая область %s: не удалось получить список слоёв: %v", ws, err)
@@ -168,7 +181,7 @@ func cleanWorkspace(gs *GeoServer, catalog Catalog, checker *SourceChecker, pg *
 	}
 	logf("Слоёв в рабочей области: %d", len(names))
 
-	r := newRun(gs, catalog, checker, pg, ws, dry)
+	r := newRun(gs, catalog, checker, pg, meta, ws, dry)
 	for i, name := range names {
 		if util.Stopping() {
 			logf("[ОСТАНОВКА] запрошена остановка: слои, начиная с %s (%d из %d), не обработаны", name, i+1, len(names))
@@ -241,6 +254,10 @@ GSWORKSPACE, у которых слоя (или группы слоёв) name н
                   режим работы (--run или --dry-run) задаётся параметрами запуска службы
   LOGFILE, LOGMAXMB   файл журнала и размер для ротации (по умолчанию 50 МБ; 0 - без ротации);
                   у службы Windows по умолчанию <каталог программы>\cleanerGS.log
+  META_STORE      куда сохранять метаданные удаляемых объектов: local (по умолчанию, каталоги
+                  deleted-*) или s3 (S3/MinIO: META_S3_ENDPOINT, META_S3_BUCKET=gs-gwc, отдельные ключи
+                  META_S3_ACCESS_KEY и META_S3_SECRET_KEY, META_S3_REGION, META_S3_PATH_STYLE, META_S3_SSE;
+                  префикс объектов cleanerGS/)
   WORKDIR         рабочий каталог (куда пишутся каталоги deleted-*); у службы Windows -
                   каталог программы
   PGHOSTADDR, PGPORT, PGDATABASE, PGUSER, PGPASSWORD    PostgreSQL/PostGIS

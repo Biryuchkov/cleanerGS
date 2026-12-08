@@ -31,7 +31,7 @@ func TestCleanWorkspaceStopsOnRequest(t *testing.T) {
 
 	cat := &countCatalog{names: []string{"a", "b", "c"}}
 	util.ResetStop()
-	cleanWorkspace(gs, cat, nil, pg, "ws", true)
+	cleanWorkspace(gs, cat, nil, pg, util.NewLocalMeta(), "ws", true)
 	if cat.loads != 3 {
 		t.Fatalf("без остановки должны обрабатываться все слои, обработано %d", cat.loads)
 	}
@@ -39,7 +39,7 @@ func TestCleanWorkspaceStopsOnRequest(t *testing.T) {
 	cat = &countCatalog{names: []string{"a", "b", "c"}}
 	util.RequestStop("тест")
 	defer util.ResetStop()
-	cleanWorkspace(gs, cat, nil, pg, "ws", true)
+	cleanWorkspace(gs, cat, nil, pg, util.NewLocalMeta(), "ws", true)
 	if cat.loads != 0 {
 		t.Errorf("после запроса остановки слои обрабатываться не должны, обработано %d", cat.loads)
 	}

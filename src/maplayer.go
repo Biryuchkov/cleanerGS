@@ -2,10 +2,7 @@ package main
 
 import (
 	"context"
-	"encoding/csv"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -106,6 +103,7 @@ func (r *run) cleanMapLayers() {
 	}
 	logf("Слоёв в %s для рабочей области %s: %d", ident, r.ws, len(names))
 
+	var missing []string
 	for _, name := range names {
 		if util.Stopping() {
 			logf("[ОСТАНОВКА] запрошена остановка: остальные строки %s не проверены", ident)
@@ -115,24 +113,33 @@ func (r *run) cleanMapLayers() {
 			continue
 		}
 		logf("[УДАЛЕНИЕ] строка %s: слой %s:%s отсутствует в GeoServer", ident, r.ws, name)
-		if r.dry {
-			logf("    (dry-run) дописать строки (%d) в %s и удалить их из таблицы", rowsOf[name], filepath.Join(mapLayerDir, mapLayerCSV))
-			r.st.mapRows += rowsOf[name]
-			continue
-		}
-		n, err := r.moveMapRows(conn, ident, selList, cols, name)
-		if err != nil {
-			fail("слой %s:%s: %v", r.ws, name, err)
-			continue
-		}
-		logf("    строк сохранено в CSV и удалено из таблицы: %d", n)
-		r.st.mapRows += n
+		missing = append(missing, name)
 	}
+	if len(missing) == 0 {
+		return
+	}
+	if r.dry {
+		rows := 0
+		for _, name := range missing {
+			rows += rowsOf[name]
+		}
+		logf("    (dry-run) сохранить строки (%d) в CSV (%s) и удалить их из таблицы", rows, r.meta.Describe())
+		r.st.mapRows += rows
+		return
+	}
+	n, err := r.moveMapRows(conn, ident, selList, cols, missing)
+	if err != nil {
+		fail("%v", err)
+		return
+	}
+	logf("    строк сохранено в CSV и удалено из таблицы: %d", n)
+	r.st.mapRows += n
 }
 
-// moveMapRows в одной транзакции читает строки слоя, дописывает их в CSV и удаляет из таблицы.
-// Если запись в CSV не удалась, транзакция откатывается и ничего не удаляется.
-func (r *run) moveMapRows(conn *pgx.Conn, ident, selList string, cols []string, name string) (int, error) {
+// moveMapRows в одной транзакции читает строки всех отсутствующих слоёв, сохраняет их одним CSV
+// (локально - дописывает в deleted-map-layer/deleted.csv, в S3 - новый объект на проход) и удаляет из таблицы.
+// Если сохранение не удалось, транзакция откатывается и ничего не удаляется.
+func (r *run) moveMapRows(conn *pgx.Conn, ident, selList string, cols []string, names []string) (int, error) {
 	ctx, cancel := ctx60()
 	defer cancel()
 	tx, err := conn.Begin(ctx)
@@ -141,8 +148,8 @@ func (r *run) moveMapRows(conn *pgx.Conn, ident, selList string, cols []string, 
 	}
 	defer tx.Rollback(context.Background())
 
-	where := ` WHERE "workspace"::text = $1 AND "name"::text = $2`
-	rows, err := tx.Query(ctx, "SELECT "+selList+" FROM "+ident+where+" FOR UPDATE", r.ws, name)
+	where := ` WHERE "workspace"::text = $1 AND "name"::text = ANY($2)`
+	rows, err := tx.Query(ctx, "SELECT "+selList+" FROM "+ident+where+" FOR UPDATE", r.ws, names)
 	if err != nil {
 		return 0, err
 	}
@@ -172,10 +179,12 @@ func (r *run) moveMapRows(conn *pgx.Conn, ident, selList string, cols []string, 
 	if len(recs) == 0 {
 		return 0, nil
 	}
-	if err := appendCSV(filepath.Join(mapLayerDir, mapLayerCSV), cols, recs); err != nil {
-		return 0, fmt.Errorf("запись в CSV: %w", err)
+	where2, err := r.meta.SaveCSV(mapLayerDir, r.ws, cols, recs)
+	if err != nil {
+		return 0, fmt.Errorf("сохранение CSV: %w", err)
 	}
-	ct, err := tx.Exec(ctx, "DELETE FROM "+ident+where, r.ws, name)
+	logf("    CSV с удаляемыми строками: %s", where2)
+	ct, err := tx.Exec(ctx, "DELETE FROM "+ident+where, r.ws, names)
 	if err != nil {
 		return 0, err
 	}
@@ -186,49 +195,4 @@ func (r *run) moveMapRows(conn *pgx.Conn, ident, selList string, cols []string, 
 		return 0, err
 	}
 	return len(recs), nil
-}
-
-// appendCSV дописывает строки в CSV-файл; заголовок пишется в новый файл, а в существующем
-// должен совпадать со столбцами таблицы.
-func appendCSV(path string, header []string, recs [][]string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	if st, err := os.Stat(path); err == nil && st.Size() > 0 {
-		f, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		first, err := csv.NewReader(f).Read()
-		f.Close()
-		if err != nil {
-			return fmt.Errorf("не удалось прочитать заголовок %s: %w", path, err)
-		}
-		if !slices.Equal(first, header) {
-			return fmt.Errorf("заголовок %s (%s) не совпадает со столбцами таблицы (%s)",
-				path, strings.Join(first, ","), strings.Join(header, ","))
-		}
-		header = nil
-	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
-	if err != nil {
-		return err
-	}
-	w := csv.NewWriter(f)
-	if header != nil {
-		w.Write(header)
-	}
-	for _, rec := range recs {
-		w.Write(rec)
-	}
-	w.Flush()
-	if err := w.Error(); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
 }

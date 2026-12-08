@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"cleanergs/util"
 )
 
 type fakeCatalog struct {
@@ -44,7 +46,7 @@ func testRun(t *testing.T, groups []*GroupData, broken ...string) (*run, *[]stri
 	}))
 	t.Cleanup(srv.Close)
 	gs := &GeoServer{base: srv.URL + "/geoserver", hc: &http.Client{Timeout: time.Second}}
-	r := newRun(gs, &fakeCatalog{groups: groups}, nil, nil, "ws", false)
+	r := newRun(gs, &fakeCatalog{groups: groups}, nil, nil, util.NewLocalMeta(), "ws", false)
 	for _, b := range broken {
 		r.broken[b] = true
 	}
@@ -114,10 +116,10 @@ func TestGroupCycleDoesNotLoop(t *testing.T) {
 func TestAppendCSV(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sub", "deleted.csv")
 	hdr := []string{"id", "workspace", "name", "note"}
-	if err := appendCSV(path, hdr, [][]string{{"1", "ws", "a", `x, "y"`}}); err != nil {
+	if err := util.AppendCSV(path, hdr, [][]string{{"1", "ws", "a", `x, "y"`}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := appendCSV(path, hdr, [][]string{{"2", "ws", "b", ""}}); err != nil {
+	if err := util.AppendCSV(path, hdr, [][]string{{"2", "ws", "b", ""}}); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(path)
@@ -125,7 +127,7 @@ func TestAppendCSV(t *testing.T) {
 	if string(data) != want {
 		t.Errorf("CSV:\n%q\nожидалось:\n%q", data, want)
 	}
-	if err := appendCSV(path, []string{"id", "other"}, [][]string{{"3", "z"}}); err == nil {
+	if err := util.AppendCSV(path, []string{"id", "other"}, [][]string{{"3", "z"}}); err == nil {
 		t.Errorf("несовпадение заголовка должно приводить к ошибке")
 	}
 }

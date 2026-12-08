@@ -60,6 +60,10 @@ GSHOST/GSHOSTADDR/GSPORT. Если слой не удалось проверит
                   режим работы (--run или --dry-run) задаётся параметрами запуска службы
   LOGFILE, LOGMAXMB   файл журнала и размер для ротации (по умолчанию 50 МБ; 0 - без ротации);
                   у службы Windows по умолчанию <каталог программы>\cleanerGWC.log
+  META_STORE      куда сохранять метаданные удаляемых объектов: local (по умолчанию, каталоги
+                  deleted-*) или s3 (S3/MinIO: META_S3_ENDPOINT, META_S3_BUCKET=gs-gwc, отдельные ключи
+                  META_S3_ACCESS_KEY и META_S3_SECRET_KEY, META_S3_REGION, META_S3_PATH_STYLE, META_S3_SSE;
+                  префикс объектов cleanerGWC/)
   WORKDIR         рабочий каталог (куда пишутся каталоги deleted-*); у службы Windows -
                   каталог программы
   GWCHOST         хост GeoWebCache
@@ -108,8 +112,8 @@ func loadConfig(envFile string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	util.OverrideFromOS(cfg, append([]string{"GWCSCHEME", "GWCPATH", "GWCPORT", "GWCUSER", "GWCPASSWORD",
-		"GSHOST", "GSHOSTADDR", "GSPORT", "GSSCHEME", "GSUSER", "GSPASSWORD", "CYCLEDELAY"}, util.ServiceKeys...)...)
+	util.OverrideFromOS(cfg, append(append([]string{"GWCSCHEME", "GWCPATH", "GWCPORT", "GWCUSER", "GWCPASSWORD",
+		"GSHOST", "GSHOSTADDR", "GSPORT", "GSSCHEME", "GSUSER", "GSPASSWORD", "CYCLEDELAY"}, util.ServiceKeys...), util.MetaKeys...)...)
 	return cfg, nil
 }
 
@@ -134,6 +138,19 @@ func runOnce(envFile string, dry bool) int {
 	}
 	logf("cleanerGWC %s", util.Version())
 	logf("GeoWebCache: %s%s", gwc.base, mode)
+	meta, err := util.NewMetaStore("cleanerGWC", cfg)
+	if err != nil {
+		logf("[ОШИБКА] хранилище метаданных: %v", err)
+		return 1
+	}
+	logf("Метаданные удаляемых слоёв: %s", meta.Describe())
+	if !dry {
+		// без записи метаданных ничего не удаляется: проверяем доступность до начала работы
+		if err := meta.Check(); err != nil {
+			logf("[ОШИБКА] %v", err)
+			return 1
+		}
+	}
 	names, err := gwc.LayerNames()
 	if err != nil {
 		logf("[ОШИБКА] не удалось получить список слоёв: %v", err)
@@ -148,7 +165,7 @@ func runOnce(envFile string, dry bool) int {
 			logf("[ОСТАНОВКА] запрошена остановка: слои, начиная с %s (%d из %d), не обработаны", name, i+1, len(names))
 			break
 		}
-		processLayer(gwc, prober, name, dry, &st)
+		processLayer(gwc, prober, meta, name, dry, &st)
 	}
 	logf("Итого: удалено слоёв %d, оставлено %d, не проверено %d, ошибок %d",
 		st.removed, st.kept, st.unknown, st.errors)
@@ -171,7 +188,7 @@ func strList(v any) []string {
 	return nil
 }
 
-func processLayer(gwc *GWC, prober *Prober, name string, dry bool, st *stats) {
+func processLayer(gwc *GWC, prober *Prober, meta util.MetaStore, name string, dry bool, st *stats) {
 	raw, doc, err := gwc.Layer(name)
 	if err != nil {
 		logf("[ОШИБКА] %s: %v", name, err)
@@ -252,7 +269,7 @@ func processLayer(gwc *GWC, prober *Prober, name string, dry bool, st *stats) {
 		return
 	}
 	_, hasPwd := wl["httpPassword"]
-	p, err := util.SaveJSON(layersDir, name, json.RawMessage(raw), hasPwd)
+	p, err := meta.SaveJSON(layersDir, "", name, json.RawMessage(raw), hasPwd)
 	if err == nil {
 		logf("    метаданные слоя: %s", p)
 		err = gwc.Delete(name)
