@@ -1,0 +1,19 @@
+# Параметры подключения с паролями: храните локально, в репозитории только env.example.txt
+/env.txt
+
+# Собранные утилиты и архивы (собираются командой make)
+/cleanerGS
+/cleanerGWC
+/*.exe
+/*.tar.gz
+
+# Результаты работы утилит: метаданные удалённых объектов могут содержать учётные данные
+/deleted-layers/
+/deleted-data-sources/
+/deleted-layers-group/
+/deleted-layers-gwc/
+/deleted-map-layer/
+
+# Журналы запусков
+/*-run-log.txt
+/*.log
