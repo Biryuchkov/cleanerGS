@@ -1,0 +1,60 @@
+name: Релиз
+
+# Релиз публикуется при создании тега вида vX.Y.Z (например, v1.3.0).
+# Тег должен совпадать с номером в src/util/VERSION, а в CHANGELOG.md должен быть раздел этой версии.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Сборка и публикация релиза
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+
+      - name: Проверка тега и версии
+        id: ver
+        run: |
+          version="$(tr -d '[:space:]' < src/util/VERSION)"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "Тег ${GITHUB_REF_NAME} не совпадает с версией v${version} из src/util/VERSION" >&2
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Тесты
+        working-directory: src
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./...
+
+      - name: Сборка и упаковка
+        run: .github/scripts/package.sh
+
+      - name: Описание релиза из CHANGELOG.md
+        run: .github/scripts/release-notes.sh "${{ steps.ver.outputs.version }}" > release-notes.md
+
+      - name: Публикация релиза
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          # тег с суффиксом (v1.3.0-rc1) публикуется как предварительная версия
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "${GITHUB_REF_NAME}" dist/* \
+            --title "cleanerGS ${GITHUB_REF_NAME}" \
+            --notes-file release-notes.md \
+            --verify-tag "${flags[@]}"

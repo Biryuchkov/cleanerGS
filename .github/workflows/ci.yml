@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Проверки и тесты
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+      - name: gofmt
+        working-directory: src
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Файлы не отформатированы gofmt:"; echo "$unformatted"; exit 1
+          fi
+      - name: go vet
+        working-directory: src
+        run: go vet ./...
+      - name: go test
+        working-directory: src
+        run: go test ./...
+
+  build:
+    name: Сборка (Linux и Windows)
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+      - name: Сборка и упаковка
+        run: .github/scripts/package.sh
+      - name: Проверка запуска собранного файла
+        run: ./cleanerGS --version && ./cleanerGWC --version
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cleanerGS-build
+          path: dist/*
+          retention-days: 14

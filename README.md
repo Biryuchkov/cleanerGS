@@ -1,5 +1,7 @@
 # cleanerGS и cleanerGWC
 
+[![CI](https://github.com/Biryuchkov/cleanerGS/actions/workflows/ci.yml/badge.svg)](https://github.com/Biryuchkov/cleanerGS/actions/workflows/ci.yml)
+
 Две утилиты командной строки для очистки инфраструктуры GeoServer / GeoWebCache
 от «мёртвых» объектов:
 
@@ -18,6 +20,7 @@
 
 - [Быстрый старт](#быстрый-старт)
 - [Сборка](#сборка)
+- [CI и релизы](#ci-и-релизы)
 - [cleanerGS](#cleanergs-1)
   - [Алгоритм](#алгоритм)
   - [Проверка источников данных](#проверка-источников-данных)
@@ -89,6 +92,34 @@ make          # собирает все четыре файла
 
 Сборка статическая (`CGO_ENABLED=0`), зависимости (`pgx`, `minio-go`,
 `golang.org/x/crypto`) скачиваются при первой сборке.
+
+## CI и релизы
+
+Сборка и релизы выполняются автоматически в GitHub Actions (`.github/workflows`):
+
+| Событие | Что происходит |
+|---|---|
+| push в `main`, pull request | **CI**: проверка `gofmt`, `go vet`, `go test`, сборка всех четырёх файлов, проверка их запуска; собранные файлы сохраняются как артефакт запуска (14 дней) |
+| тег `vX.Y.Z` | **Релиз**: те же проверки, сборка, упаковка и публикация релиза на GitHub с описанием из `CHANGELOG.md` |
+
+В релиз входят: исходный код (GitHub добавляет «Source code» в zip и tar.gz автоматически),
+`cleanerGS-<версия>-linux-amd64.tar.gz` (`cleanerGS`, `cleanerGWC`), `cleanerGS-<версия>-windows-amd64.zip`
+(`cleanerGSwin64.exe`, `cleanerGWCwin64.exe`) и `SHA256SUMS.txt`. В каждый архив кладутся `README.md`,
+`CHANGELOG.md` и `env.example.txt`.
+
+**Как выпустить версию:**
+1. Измените номер в `src/util/VERSION` (например, `1.3.0`) и добавьте раздел `## [1.3.0] — дата` в `CHANGELOG.md`.
+2. Закоммитьте и отправьте изменения в `main`; дождитесь зелёного CI.
+3. Создайте и отправьте тег, совпадающий с версией:
+   ```
+   git tag -a v1.3.0 -m "Версия 1.3.0"
+   git push origin v1.3.0
+   ```
+4. Через несколько минут релиз появится на странице Releases. Если тег не совпадает с `src/util/VERSION`
+   или в `CHANGELOG.md` нет раздела версии, сборка завершится ошибкой и релиз не будет создан.
+
+Тег с суффиксом (`v1.3.0-rc1`, при условии `1.3.0-rc1` в `src/util/VERSION`) публикуется как предварительная версия.
+Те же артефакты можно собрать локально: `.github/scripts/package.sh` (результат в `dist/`).
 
 ## cleanerGS
 
@@ -444,6 +475,8 @@ GSPASSWORD='секрет'
 cleanerGS, cleanerGWC, *win64.exe   собранные утилиты
 env.example.txt                     шаблон параметров подключения (копируется в env.txt)
 Makefile                            сборка
+.github/workflows/                  CI (ci.yml) и релизы (release.yml)
+.github/scripts/                    упаковка артефактов и описание релиза
 src/                                исходный код cleanerGS (пакет main)
   run.go                            ход очистки слоёв, хранилищ, ресурсов
   groups.go                         очистка групп слоёв

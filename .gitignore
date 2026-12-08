@@ -17,3 +17,6 @@
 # Журналы запусков
 /*-run-log.txt
 /*.log
+
+# Каталог сборки релиза (.github/scripts/package.sh)
+/dist/

@@ -4,6 +4,13 @@
 [семантическая](https://semver.org/lang/ru/) (`MAJOR.MINOR.PATCH`). Номер текущей версии
 хранится в `src/util/VERSION`.
 
+## [Не выпущено]
+
+### Добавлено
+- GitHub Actions: CI (gofmt, vet, тесты, сборка) для каждого push в `main` и pull request;
+  автоматический релиз по тегу `vX.Y.Z` с бинарными файлами для Linux и Windows x64, контрольными суммами и
+  описанием из `CHANGELOG.md`.
+
 ## [1.2.0] — 2026-12-04
 
 ### Добавлено
